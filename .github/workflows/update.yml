@@ -1,8 +1,10 @@
 name: update-data
 
+# كل ساعة يبدأ تشغيل جديد يلفّ 75 دقيقة ويحدّث البيانات كل دقيقتين تقريباً وقت السوق.
+# التشغيل الجديد يلغي القديم، فالتغطية متصلة حتى لو تأخر جدول GitHub.
 on:
   schedule:
-    - cron: "*/15 13-21 * * 1-5"   # كل 15 دقيقة وقت السوق الأمريكي (بتوقيت UTC)
+    - cron: "10 13-20 * * 1-5"
   workflow_dispatch: {}
 
 permissions:
@@ -15,17 +17,34 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install numpy
-      - run: python compute.py
-      - name: حفظ البيانات
+      - name: loop
         run: |
-          git config user.name "gamma-radar-bot"
-          git config user.email "actions@users.noreply.github.com"
-          git add data
-          git diff --cached --quiet || git commit -m "تحديث البيانات"
-          git push
+          publish() {
+            rm -rf /tmp/pub && mkdir -p /tmp/pub && cp -r data /tmp/pub/
+            cd /tmp/pub
+            git init -q -b data
+            git add .
+            git -c user.name="gamma-radar-bot" -c user.email="actions@users.noreply.github.com" commit -qm "data"
+            git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" data
+            cd "$GITHUB_WORKSPACE"
+          }
+          market_open() {
+            d=$(TZ=America/New_York date +%u); t=$(TZ=America/New_York date +%H%M)
+            [ "$d" -le 5 ] && [ "$t" -ge 0925 ] && [ "$t" -le 1620 ]
+          }
+          end=$(( $(date +%s) + 75*60 ))
+          while true; do
+            if python compute.py; then publish; else echo "compute failed"; fi
+            market_open || { echo "market closed - single run"; break; }
+            [ "$(date +%s)" -ge "$end" ] && break
+            sleep 100
+          done
