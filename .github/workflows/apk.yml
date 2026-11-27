@@ -1,0 +1,153 @@
+name: build-apk
+
+on:
+  workflow_dispatch: {}
+  push:
+    paths:
+      - ".github/workflows/apk.yml"
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: create android project
+        run: |
+          mkdir -p app/src/main/java/com/turki/gammaradar app/src/main/res/drawable
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = "GammaRadar"
+          include ":app"
+          EOF
+          cat > build.gradle <<'EOF'
+          plugins { id "com.android.application" version "8.5.2" apply false }
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id "com.android.application" }
+          android {
+              namespace "com.turki.gammaradar"
+              compileSdk 34
+              defaultConfig {
+                  applicationId "com.turki.gammaradar"
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 1
+                  versionName "1.0"
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <application
+                  android:label="رادار الغاما"
+                  android:icon="@drawable/ic_radar"
+                  android:roundIcon="@drawable/ic_radar"
+                  android:theme="@android:style/Theme.Material.NoActionBar"
+                  android:supportsRtl="true">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:configChanges="orientation|screenSize|keyboardHidden|uiMode">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+          cat > app/src/main/res/drawable/ic_radar.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#0B121A" android:pathData="M0,0h108v108h-108z" />
+              <path android:strokeColor="#2A3B50" android:strokeWidth="4" android:fillColor="#00000000"
+                  android:pathData="M54,54m-34,0a34,34 0,1 1,68 0a34,34 0,1 1,-68 0" />
+              <path android:strokeColor="#2A3B50" android:strokeWidth="4" android:fillColor="#00000000"
+                  android:pathData="M54,54m-18,0a18,18 0,1 1,36 0a18,18 0,1 1,-36 0" />
+              <path android:strokeColor="#78A8FF" android:strokeWidth="6" android:strokeLineCap="round"
+                  android:pathData="M54,54L83,36" />
+              <path android:fillColor="#3FC8AD" android:pathData="M70,45m-6,0a6,6 0,1 1,12 0a6,6 0,1 1,-12 0" />
+              <path android:fillColor="#FF8B57" android:pathData="M38,66m-5,0a5,5 0,1 1,10 0a5,5 0,1 1,-10 0" />
+          </vector>
+          EOF
+          cat > app/src/main/java/com/turki/gammaradar/MainActivity.java <<'EOF'
+          package com.turki.gammaradar;
+
+          import android.app.Activity;
+          import android.graphics.Color;
+          import android.os.Bundle;
+          import android.webkit.WebResourceError;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+
+          public class MainActivity extends Activity {
+              private static final String URL = "https://turki1979.github.io/gamma-radar/";
+              private WebView web;
+
+              @Override
+              protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  getWindow().setStatusBarColor(Color.parseColor("#0B121A"));
+                  web = new WebView(this);
+                  web.setBackgroundColor(Color.parseColor("#0B121A"));
+                  WebSettings s = web.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setCacheMode(WebSettings.LOAD_DEFAULT);
+                  web.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
+                          if (r.isForMainFrame()) {
+                              v.loadData("<html><body style='background:#0B121A;color:#E5ECF3;font-family:sans-serif;"
+                                  + "text-align:center;padding-top:40vh' dir='rtl'>لا يوجد اتصال بالإنترنت"
+                                  + "<br><br><a style='color:#78A8FF' href='" + URL + "'>إعادة المحاولة</a></body></html>",
+                                  "text/html; charset=utf-8", "UTF-8");
+                          }
+                      }
+                  });
+                  setContentView(web);
+                  if (b != null) web.restoreState(b); else web.loadUrl(URL);
+              }
+
+              @Override
+              protected void onResume() {
+                  super.onResume();
+                  if (web != null && web.getUrl() != null && web.getUrl().startsWith("https")) web.reload();
+              }
+
+              @Override
+              protected void onSaveInstanceState(Bundle out) {
+                  super.onSaveInstanceState(out);
+                  web.saveState(out);
+              }
+
+              @Override
+              public void onBackPressed() {
+                  if (web.canGoBack()) web.goBack(); else super.onBackPressed();
+              }
+          }
+          EOF
+
+      - name: build
+        run: gradle :app:assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GammaRadar-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
