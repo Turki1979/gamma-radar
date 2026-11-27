@@ -61,9 +61,17 @@ def third_friday(d):
     return first + timedelta(days=(4 - first.weekday()) % 7 + 14)
 
 
+# أيام الإغلاق المبكر في السوق الأمريكي (13:00 نيويورك، وخيارات المؤشرات 13:15)
+EARLY_CLOSE = {"2026-11-27", "2026-12-24", "2027-11-26"}
+
+
 def expiry_dt(root, exp):
     am = root == "SPX" and exp == third_friday(exp)  # شهري SPX يُسوّى صباحاً
-    return datetime.combine(exp, dtime(9, 30) if am else dtime(16, 0), NY)
+    if am:
+        return datetime.combine(exp, dtime(9, 30), NY)
+    if exp.isoformat() in EARLY_CLOSE:
+        return datetime.combine(exp, dtime(13, 15) if root.startswith("SPX") else dtime(13, 0), NY)
+    return datetime.combine(exp, dtime(16, 0), NY)
 
 
 def bs_price(S, K, T, s, q, call):
