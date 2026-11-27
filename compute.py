@@ -15,11 +15,37 @@ SYM_RE = re.compile(r"^([A-Z]+)(\d{6})([CP])(\d{8})$")
 SQ2PI = math.sqrt(2 * math.pi)
 
 
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                  "Chrome/131.0.0.0 Safari/537.36",
+    "Accept": "application/json, text/plain, */*",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Referer": "https://www.cboe.com/",
+    "Origin": "https://www.cboe.com",
+}
+
+
 def fetch(code):
-    url = f"https://cdn.cboe.com/api/global/delayed_quotes/options/{code}.json"
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 gamma-radar"})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        return json.load(r)["data"]
+    urls = [f"https://cdn.cboe.com/api/global/delayed_quotes/options/{code}.json",
+            f"https://cdn.cboe.com/api/global/delayed_quotes/options/{code.lstrip('_')}.json"]
+    errs = []
+    for url in urls:
+        try:  # المحاولة الأولى: بايثون بترويسات متصفح
+            req = urllib.request.Request(url, headers=HEADERS)
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return json.load(r)["data"]
+        except Exception as e:
+            errs.append(f"py {e}")
+        try:  # المحاولة الثانية: curl (بصمة اتصال مختلفة)
+            import subprocess
+            cmd = ["curl", "-sSfL", "--compressed", "--max-time", "60", url]
+            for k, v in HEADERS.items():
+                cmd += ["-H", f"{k}: {v}"]
+            out = subprocess.run(cmd, capture_output=True, check=True).stdout
+            return json.loads(out)["data"]
+        except Exception as e:
+            errs.append(f"curl {getattr(e, 'stderr', b'') or e}")
+    raise RuntimeError(" | ".join(map(str, errs)))
 
 
 def ncdf(x):
