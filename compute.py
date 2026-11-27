@@ -154,8 +154,10 @@ def build(sym, code, name, now):
         bid, ask = float(o.get("bid") or 0), float(o.get("ask") or 0)
         mid = (bid + ask) / 2 if ask > 0 else float(o.get("last_trade_price") or 0)
         iv = float(o.get("iv") or 0)
-        if not (0.01 < iv < 5):
+        if not (0.03 < iv < 3):  # CBOE يضع قيماً وهمية (0.01/1.0) للعقود الميتة
             iv = implied(S, K, T, q, call, mid) or 0
+        if not (0.03 < iv < 3):
+            iv = 0
         rows.append(dict(K=K, call=call, exp=exp, T=T, mins=mins, iv=iv, oi=float(o.get("open_interest") or 0),
                          vol=float(o.get("volume") or 0), bid=bid, ask=ask, mid=mid,
                          last=float(o.get("last_trade_price") or 0)))
@@ -165,9 +167,11 @@ def build(sym, code, name, now):
     fr = [r for r in rows if r["exp"] == front]
     active = [r for r in rows if r["oi"] > 0 and r["iv"] > 0]
 
-    # المدى المتوقع من أقرب استحقاق
-    atm = min({r["K"] for r in fr}, key=lambda k: abs(k - S))
-    pair = [r for r in fr if r["K"] == atm]
+    # المدى المتوقع من أقرب استحقاق باقٍ له 20 ساعة على الأقل (عقود آخر ساعات اليوم تذبذبها مضلل)
+    mv_exp = min((r["exp"] for r in rows if r["mins"] >= 20 * 60), default=front)
+    mv = [r for r in rows if r["exp"] == mv_exp and r["iv"] > 0]
+    atm = min({r["K"] for r in mv}, key=lambda k: abs(k - S))
+    pair = [r for r in mv if r["K"] == atm]
     ivs = [r["iv"] for r in pair if r["iv"] > 0]
     iv_atm = sum(ivs) / len(ivs) if ivs else 0.2
     daily = S * iv_atm * math.sqrt(1 / 252)
@@ -237,11 +241,14 @@ def build(sym, code, name, now):
     cv = sum(r["vol"] for r in rows if r["call"]); pv = sum(r["vol"] for r in rows if not r["call"])
     pa, pf = (prof_all / 1e9).tolist(), (prof_front / 1e9).tolist()
     xs = X.tolist()
+    chg = D.get("price_change")
     pct = D.get("percent_change")
+    if pct is None and chg is not None and S - float(chg) > 0:
+        pct = float(chg) / (S - float(chg)) * 100
     return {
         "sym": sym, "name": name, "updated": now.astimezone(timezone.utc).isoformat(timespec="minutes"),
-        "source_ts": D.get("timestamp") or "", "spot": r2(S), "spot_src": "quote",
-        "change": r2(D.get("price_change")), "pct": r2(pct),
+        "source_ts": str(D.get("timestamp") or D.get("last_trade_time") or ""), "spot": r2(S), "spot_src": "quote",
+        "change": r2(chg), "pct": r2(pct),
         "front": front.isoformat(), "front_hours": r2(min(r["mins"] for r in fr) / 60, 1),
         "n_expiries": len(expiries), "n_contracts": len(active),
         "regime": "pos" if interp(xs, pa, S) >= 0 else "neg",
